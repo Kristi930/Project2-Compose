@@ -1,0 +1,45 @@
+version: "3.9"
+
+# CI stack: Docker-in-Docker (DinD) + Jenkins
+# DinD exposes a TLS Docker API at tcp://dind:2376 for Jenkins to build images securely.
+services:
+  dind:
+    image: docker:27-dind
+    privileged: true                   # needed for DinD
+    restart: unless-stopped
+    environment:
+      - DOCKER_TLS_CERTDIR=/certs      # enable TLS for Docker API
+    networks:
+      - jenkins
+    volumes:
+      - docker-certs-ca:/certs/ca      # CA certs for TLS
+      - docker-certs-client:/certs/client
+      - docker-data:/var/lib/docker    # cache Docker layers across builds
+
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17    # LTS Jenkins with Java 17
+    user: root                          # allow Jenkins to access docker CLI/certs
+    depends_on:
+      - dind
+    restart: unless-stopped
+    networks:
+      - jenkins
+    ports:
+      - "8080:8080"                     # Jenkins UI
+      - "50000:50000"                   # JNLP agents (if used)
+    environment:
+      - DOCKER_HOST=tcp://dind:2376     # point Jenkins to DinD
+      - DOCKER_CERT_PATH=/certs/client
+      - DOCKER_TLS_VERIFY=1
+    volumes:
+      - jenkins-home:/var/jenkins_home  # Jenkins data (jobs, plugins, configs)
+      - docker-certs-client:/certs/client:ro
+
+networks:
+  jenkins:
+
+volumes:
+  jenkins-home:
+  docker-data:
+  docker-certs-ca:
+  docker-certs-client:
